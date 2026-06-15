@@ -4,6 +4,16 @@
 import http.server, json, sqlite3, os, urllib.parse, secrets
 from datetime import datetime, date, time
 from http.cookies import SimpleCookie
+try:
+    from zoneinfo import ZoneInfo
+    _TZ = ZoneInfo('Asia/Shanghai')
+except ImportError:
+    import pytz
+    _TZ = pytz.timezone('Asia/Shanghai')
+
+def now_cst():
+    """返回当前北京时间（CST, UTC+8）"""
+    return datetime.now(_TZ).replace(tzinfo=None)
 
 DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data.db')
 HOST, PORT = '0.0.0.0', 5000
@@ -86,7 +96,7 @@ def student_page(user, courses_status, records, selected_course_id):
     
     # Selected course details
     sel = next((cs for cs in courses_status if cs['course_id'] == selected_course_id), courses_status[0])
-    now_t = datetime.now().time()
+    now_t = now_cst().time()
     
     if sel['already_signed']:
         btn_text = '今日已签到'
@@ -1197,8 +1207,8 @@ class SignHandler(http.server.BaseHTTPRequestHandler):
             self._send_html(login_page('用户名或密码错误'), 401)
 
     def _handle_checkin(self, user):
-        today = date.today().isoformat()
-        now = datetime.now()
+        now = now_cst()
+        today = now.date().isoformat()
         now_str = now.strftime('%H:%M:%S')
         student_id = user['username']
 
@@ -1265,7 +1275,7 @@ class SignHandler(http.server.BaseHTTPRequestHandler):
             student = conn.execute('SELECT * FROM students WHERE student_id=?', (sid,)).fetchone()
             if student:
                 conn.execute('INSERT INTO sign_records (student_id,student_name,sign_date,sign_time,status,course_id) VALUES (?,?,?,?,?,?)',
-                             (sid, student['name'], sdate, datetime.now().strftime('%H:%M:%S'), status, course_id))
+                             (sid, student['name'], sdate, now_cst().strftime('%H:%M:%S'), status, course_id))
         conn.commit()
         conn.close()
         self._send_json({'success': True, 'message': '状态已更新'})
@@ -1301,7 +1311,7 @@ class SignHandler(http.server.BaseHTTPRequestHandler):
                          (course_id, start_time, end_time, class_filter))
 
         # Reset today's sign-ins for this (course, class) scope
-        today = date.today().isoformat()
+        today = now_cst().date().isoformat()
         if class_filter:
             # Specific class: only delete records for students in that class
             conn.execute('''DELETE FROM sign_records WHERE course_id=? AND sign_date=?
@@ -1508,7 +1518,7 @@ class SignHandler(http.server.BaseHTTPRequestHandler):
         self._send_json({'success': True, 'message': f'班级 "{class_name}" 已删除'})
 
     def _serve_student(self, user):
-        today = date.today().isoformat()
+        today = now_cst().date().isoformat()
         qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         selected_course_id = int(qs.get('course_id', ['1'])[0])
         
@@ -1525,7 +1535,7 @@ class SignHandler(http.server.BaseHTTPRequestHandler):
             LEFT JOIN sign_records sr ON sr.student_id=? AND sr.course_id=c.id AND sr.sign_date=?
             ORDER BY c.id''', (user['username'], user['username'], today)).fetchall()
         
-        now_t = datetime.now().time()
+        now_t = now_cst().time()
         courses_status = []
         student_class = student['class_name']
         for c in courses:
@@ -1555,7 +1565,7 @@ class SignHandler(http.server.BaseHTTPRequestHandler):
         self._send_html(student_page(dict(student), courses_status, records, selected_course_id))
 
     def _serve_teacher(self, qs):
-        filter_date = qs.get('date', [date.today().isoformat()])[0]
+        filter_date = qs.get('date', [now_cst().date().isoformat()])[0]
         course_id = int(qs.get('course_id', ['1'])[0])
         status_filter = qs.get('status', [''])[0]
         class_filter = qs.get('class_filter', [''])[0]
