@@ -118,8 +118,14 @@ def student_page(user, courses_status, records, selected_course_id):
         f'<div class="record-item"><span>{r["sign_date"]} {r["sign_time"]}</span><span style="font-size:12px;color:#999">{r["course_name"]}</span><span class="status-{r["status"]}">{r["status"]}</span></div>'
         for r in records) if records else '<p style="color:#999;text-align:center;padding:20px">暂无签到记录</p>'
 
+    js_start = sel['start_time'] if sel['start_time'] != '--:--' else ''
+    js_end   = sel['end_time']   if sel['end_time']   != '--:--' else ''
+    js_already = 'true' if sel['already_signed'] else 'false'
+
     return f'''<!DOCTYPE html><html lang="zh"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>学生签到</title><style>{CSS}</style></head><body>
+<title>学生签到</title><style>{CSS}
+.countdown{{text-align:center;padding:10px 0 4px;font-size:15px;font-weight:600;min-height:28px}}
+</style></head><body>
 <div class="header"><h1>📋 学生签到</h1><a href="/logout">退出</a></div>
 <div class="container" style="max-width:480px">
 <div class="card"><div style="text-align:center;margin-bottom:20px">
@@ -127,17 +133,57 @@ def student_page(user, courses_status, records, selected_course_id):
 <div style="font-size:14px;color:#999;margin-top:4px">学号：{user['student_id']} | {user['class_name']}</div></div>
 <select id="courseSel" onchange="switchCourse()" style="margin-bottom:12px">{course_opts}</select>
 <button class="btn" {btn_style} {btn_disabled} onclick="checkin()" id="ckbtn">{btn_text}</button>
+<div class="countdown" id="countdown"></div>
 <div class="result" id="result">{info_msg}</div>
 <p class="hint">切换课程查看各课签到状态，每门课每天可签到一次</p></div>
 <div class="card records"><h3>📅 我的签到记录</h3>{rec_html}</div></div>
 <div id="toast"></div>
 <script>
 var selectedCourse = {selected_course_id};
+var startTime = '{js_start}';
+var endTime   = '{js_end}';
+var alreadySigned = {js_already};
+
 function switchCourse(){{selectedCourse=parseInt(document.getElementById('courseSel').value);window.location='/student?course_id='+selectedCourse}}
 async function checkin(){{document.getElementById('ckbtn').disabled=true;document.getElementById('ckbtn').textContent='签到中...';
 try{{let r=await fetch('/api/checkin',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{course_id:selectedCourse}})}});let d=await r.json();show(d.message,d.success);if(d.success){{document.getElementById('result').innerHTML='<span style="color:#27ae60">✅ 签到成功</span><br><span style="color:#999;font-size:14px">'+d.time+'</span>';setTimeout(()=>location.reload(),800)}}}}
-catch(e){{show('网络错误','error')}}finally{{let b=document.getElementById('ckbtn');b.disabled=false;b.textContent='签 到'}}}}
-function show(m,t){{let e=document.getElementById('toast');e.className='toast '+t;e.textContent=m;e.style.display='block';setTimeout(()=>e.style.display='none',2500)}}</script>
+catch(e){{show('网络错误','error')}}finally{{if(!document.getElementById('result').innerHTML.includes('签到成功')){{let b=document.getElementById('ckbtn');b.disabled=false;b.textContent='签 到'}}}}}}
+function show(m,t){{let e=document.getElementById('toast');e.className='toast '+t;e.textContent=m;e.style.display='block';setTimeout(()=>e.style.display='none',2500)}}
+
+function secsTo(hhmm){{
+  var now=new Date();
+  var p=hhmm.split(':');
+  var t=new Date(now);
+  t.setHours(parseInt(p[0]),parseInt(p[1]),0,0);
+  return (t-now)/1000;
+}}
+function fmt(s){{
+  s=Math.max(0,Math.floor(s));
+  var h=Math.floor(s/3600),m=Math.floor((s%3600)/60),sec=s%60;
+  return (h>0?h+'小时':'')+pad(m)+'分'+pad(sec)+'秒';
+}}
+function pad(n){{return n<10?'0'+n:''+n;}}
+
+var _wasIn=false;
+function tick(){{
+  var cd=document.getElementById('countdown');
+  if(!cd||alreadySigned||!startTime)return;
+  var toStart=secsTo(startTime),toEnd=secsTo(endTime);
+  var inNow=(toStart<=0&&toEnd>0);
+  if(inNow&&!_wasIn){{location.reload();return;}}
+  _wasIn=inNow;
+  if(toEnd<=0){{
+    cd.innerHTML='<span style="color:#999">⌛ 今日签到时段已结束</span>';
+    var b=document.getElementById('ckbtn');
+    if(b&&!b.disabled){{b.disabled=true;b.style.background='#ccc';b.textContent='签到已结束';}}
+  }}else if(inNow){{
+    cd.innerHTML='<span style="color:#27ae60">✅ 签到开放中，剩余 '+fmt(toEnd)+'</span>';
+  }}else{{
+    cd.innerHTML='<span style="color:#e67e22">⏳ 距签到开始还有 '+fmt(toStart)+'</span>';
+  }}
+}}
+if(!alreadySigned&&startTime){{tick();setInterval(tick,1000);}}
+</script>
 </body></html>'''
 
 def pie_chart_svg(signed, absent, leave):
